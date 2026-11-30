@@ -185,3 +185,9 @@ export interface DsaSubmissionResult {
   memoryUsedKb?: number;
   details?: DsaTestCaseResult[];
 }
+
+export interface SolvedProblemRecord {
+  problemId: string;
+  language: SupportedLanguage;
+  solvedAt: string;
+}

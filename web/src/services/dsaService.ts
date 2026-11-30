@@ -43,6 +43,7 @@ export async function fetchDsaProblems(
   try {
     const res = await fetch(url, {
       method: 'GET',
+      credentials: 'include',
       headers: { Accept: 'application/json' },
     });
 
@@ -138,6 +139,7 @@ export async function submitDsaSolution(
 
   const res = await fetch(url, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',

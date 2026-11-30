@@ -18,6 +18,17 @@ router.get("/me", (req, res) => {
   }
 
   const user = req.user;
+  const solvedProblems = Array.isArray(user.solvedProblems)
+    ? user.solvedProblems.map((entry) => ({
+        problemId: entry.problemId,
+        language: entry.language,
+        solvedAt:
+          entry.solvedAt instanceof Date
+            ? entry.solvedAt.toISOString()
+            : String(entry.solvedAt),
+      }))
+    : [];
+
   return res.json({
     user: {
       id: user.id,
@@ -25,6 +36,9 @@ router.get("/me", (req, res) => {
       email: user.email ?? null,
       emailVerified: user.emailVerified,
       avatarUrl: user.avatarUrl ?? null,
+      createdAt:
+        user.createdAt instanceof Date ? user.createdAt.toISOString() : null,
+      solvedProblems,
     },
   });
 });
