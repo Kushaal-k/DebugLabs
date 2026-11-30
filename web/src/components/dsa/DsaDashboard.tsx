@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  Bug,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -9,15 +8,13 @@ import {
   SlidersHorizontal,
   X,
   Loader2,
-  LogOut,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ThemeToggle } from '../common/theme';
+import { useNavigate } from 'react-router-dom';
+import { DashboardHeader } from '../common/DashboardHeader';
 import { LabShell } from '../common/LabShell';
 import { DEFAULT_DSA_PROBLEMS } from '../../data/dsaScenarios';
 import type { DsaDifficulty, DsaProblem, DsaProblemSummary } from '../../types/dsa';
 import { useAuth } from '../../context/useAuth';
-import { UserAvatar } from '../common/UserAvatar';
 
 interface Props {
   problems?: (DsaProblem | DsaProblemSummary)[];
@@ -200,50 +197,7 @@ export function DsaDashboard({
   return (
     <LabShell>
       <div className="relative z-10 h-full overflow-y-auto">
-        <header className="sticky top-0 z-20 px-4 pt-3 sm:px-6">
-          <div className="glass mx-auto flex h-12 max-w-3xl items-center justify-between rounded-full px-5">
-            <div className="flex items-center gap-2">
-              <Bug
-                aria-hidden="true"
-                className="h-4 w-4 stroke-[1.75] text-lab-accent"
-              />
-              <span className="text-[13px] font-medium tracking-tight">
-                DebugLabs
-              </span>
-            </div>
-            <div className="flex min-w-0 items-center gap-2">
-              <Link
-                to="/profile"
-                title={`View ${user?.displayName || 'profile'} dashboard`}
-                aria-label={`Open profile dashboard for ${user?.displayName || 'user'}`}
-                className="flex h-8 min-w-0 items-center gap-2 rounded-full pl-1 pr-2.5 text-xs text-lab-secondary transition-colors hover:bg-lab-line/10 hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
-              >
-                <UserAvatar
-                  name={user?.displayName}
-                  avatarUrl={user?.avatarUrl}
-                  size="sm"
-                />
-                <span className="max-w-20 truncate sm:max-w-32">
-                  {user?.displayName}
-                </span>
-              </Link>
-              <ThemeToggle />
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                disabled={isLoggingOut}
-                className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs text-lab-muted transition-colors hover:bg-lab-line/10 hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isLoggingOut ? (
-                  <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-                ) : (
-                  <LogOut aria-hidden="true" className="size-4" />
-                )}
-                Logout
-              </button>
-            </div>
-          </div>
-        </header>
+        <DashboardHeader page="labs" isLoggingOut={isLoggingOut} onLogout={handleLogout} />
 
         <main className="mx-auto max-w-3xl px-4 pb-16 pt-10 sm:px-6">
           {logoutError && (
@@ -389,13 +343,15 @@ export function DsaDashboard({
                       className="glass glass-interactive group flex w-full cursor-pointer items-center gap-4 rounded-2xl px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive sm:px-5"
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 text-sm font-medium">
+                        <span className="flex items-baseline gap-2 text-sm font-medium">
                           <span className="truncate">{problem.title}</span>
                           {isSolved && (
-                            <CheckCircle2
-                              aria-label="Solved"
-                              className="h-3.5 w-3.5 shrink-0 text-lab-positive"
-                            />
+                            <span className="shrink-0 text-lab-positive">
+                              <CheckCircle2
+                                aria-label="Solved"
+                                className="inline-block size-[1em] align-[calc(0.5cap_-_0.5em)]"
+                              />
+                            </span>
                           )}
                         </span>
                         <span className="mt-1 block truncate text-xs leading-5 text-lab-secondary">
