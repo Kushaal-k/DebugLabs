@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import type {
   BatchExecutionPayload,
   BatchExecutionResult,
@@ -17,6 +18,7 @@ import {
   evaluateTestCase,
   summarizeRun,
 } from "../challenges/dsa/index.js";
+import { UserModel } from "../models/user.model.js";
 
 const EXEC_URL = process.env.EXECUTION_ENGINE_URL || "http://127.0.0.1:3002";
 
@@ -75,6 +77,33 @@ async function runCases(
   return summarizeRun(results, totalTime);
 }
 
+  async function recordSolvedProblem(
+    userId: string,
+    problemId: string,
+    language: SupportedLanguage
+  ): Promise<void> {
+    if (mongoose.connection.readyState !== 1) return;
+    try {
+      const updated = await UserModel.updateOne(
+        { _id: userId, "solvedProblems.problemId": problemId },
+        {
+          $set: {
+            "solvedProblems.$.language": language,
+            "solvedProblems.$.solvedAt": new Date(),
+          },
+        }
+      );
+      if (updated.matchedCount === 0) {
+        await UserModel.updateOne(
+          { _id: userId },
+          { $push: { solvedProblems: { problemId, language, solvedAt: new Date() } } }
+        );
+      }
+    } catch (error) {
+      console.warn("Failed to persist solved problem for user:", error);
+    }
+  }
+
 export const getProblems = async (req: Request, res: Response) => {
   try {
     const { difficulty, category, search } = req.query;
@@ -83,6 +112,17 @@ export const getProblems = async (req: Request, res: Response) => {
       category: typeof category === "string" ? category : undefined,
       search: typeof search === "string" ? search : undefined,
     });
+    if (req.isAuthenticated?.() && req.user) {
+      const solvedIds = new Set(
+        (req.user.solvedProblems ?? []).map((item) => item.problemId)
+      );
+      return res.json(
+        list.map((problem) => ({
+          ...problem,
+          solved: solvedIds.has(problem.id),
+        }))
+      );
+    }
     res.json(list);
   } catch {
     res.status(500).json({ error: "Failed to fetch problems" });
@@ -146,6 +186,10 @@ export const submitProblem = async (
       memoryUsedKb: summary.memoryUsedKb,
       details: summary.results,
     };
+
+    if (result.status === "Accepted" && req.isAuthenticated?.() && req.user?.id) {
+      await recordSolvedProblem(req.user.id, id, language);
+    }
 
     res.json(result);
   } catch (err: any) {

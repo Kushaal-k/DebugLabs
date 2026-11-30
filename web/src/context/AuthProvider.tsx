@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { SolvedProblemRecord, SupportedLanguage } from '@debugLabs/shared';
 import {
   AuthContext,
   type AuthUser,
@@ -15,6 +16,50 @@ const AUTH_API_BASE = `${
   (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/+$/, '') ||
   '/api'
 }/v1/auth`;
+
+const SOLVED_STORAGE_PREFIX = 'debuglabs-solved:';
+
+function readCachedSolved(userId: string): SolvedProblemRecord[] {
+  try {
+    const raw = window.localStorage.getItem(`${SOLVED_STORAGE_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedSolved(userId: string, records: SolvedProblemRecord[]): void {
+  try {
+    window.localStorage.setItem(`${SOLVED_STORAGE_PREFIX}${userId}`, JSON.stringify(records));
+  } catch {
+    // Ignore storage quota or privacy restrictions.
+  }
+}
+
+function mergeSolvedRecords(
+  serverRecords: SolvedProblemRecord[] | undefined,
+  cachedRecords: SolvedProblemRecord[]
+): SolvedProblemRecord[] {
+  const byId = new Map<string, SolvedProblemRecord>();
+  for (const record of cachedRecords) {
+    if (record?.problemId) byId.set(record.problemId, record);
+  }
+  for (const record of serverRecords ?? []) {
+    if (record?.problemId) byId.set(record.problemId, record);
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.solvedAt).getTime() - new Date(a.solvedAt).getTime()
+  );
+}
+
+function hydrateUser(rawUser: AuthUser | null): AuthUser | null {
+  if (!rawUser) return null;
+  const merged = mergeSolvedRecords(rawUser.solvedProblems, readCachedSolved(rawUser.id));
+  writeCachedSolved(rawUser.id, merged);
+  return { ...rawUser, solvedProblems: merged };
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Authentication request failed.';
@@ -57,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const currentUser = await fetchCurrentUser();
+      const currentUser = hydrateUser(await fetchCurrentUser());
       setUser(currentUser);
       setStatus(currentUser ? 'authenticated' : 'unauthenticated');
       setAuthError(null);
@@ -69,6 +114,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, []);
+
+  const recordSolvedProblem = useCallback(
+    (problemId: string, language: SupportedLanguage) => {
+      setUser((previous) => {
+        if (!previous) return previous;
+        const nextEntry: SolvedProblemRecord = {
+          problemId,
+          language,
+          solvedAt: new Date().toISOString(),
+        };
+        const merged = mergeSolvedRecords([nextEntry], previous.solvedProblems ?? []);
+        writeCachedSolved(previous.id, merged);
+        return { ...previous, solvedProblems: merged };
+      });
+    },
+    []
+  );
 
   const logout = useCallback(async () => {
     setAuthError(null);
@@ -91,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function restoreSession() {
       try {
-        const currentUser = await fetchCurrentUser();
+        const currentUser = hydrateUser(await fetchCurrentUser());
         if (!isMounted) return;
         setUser(currentUser);
         setStatus(currentUser ? 'authenticated' : 'unauthenticated');
@@ -130,8 +192,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       refreshUser,
       logout,
+      recordSolvedProblem,
     }),
-    [user, status, providers, isLoadingProviders, authError, refreshUser, logout]
+    [user, status, providers, isLoadingProviders, authError, refreshUser, logout, recordSolvedProblem]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

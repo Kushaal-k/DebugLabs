@@ -1,5 +1,14 @@
 import mongoose from "mongoose";
 
+const solvedProblemSchema = new mongoose.Schema(
+  {
+    problemId: { type: String, required: true },
+    language: { type: String, required: true },
+    solvedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     displayName: { type: String, required: true, trim: true },
@@ -8,6 +17,7 @@ const userSchema = new mongoose.Schema(
     avatarUrl: { type: String },
     googleId: { type: String, unique: true, sparse: true },
     githubId: { type: String, unique: true, sparse: true },
+    solvedProblems: { type: [solvedProblemSchema], default: [] },
   },
   { timestamps: true }
 );

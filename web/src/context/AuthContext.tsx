@@ -1,4 +1,5 @@
 import { createContext } from 'react';
+import type { SolvedProblemRecord, SupportedLanguage } from '@debugLabs/shared';
 
 export interface AuthUser {
   id: string;
@@ -6,6 +7,8 @@ export interface AuthUser {
   email: string | null;
   emailVerified: boolean;
   avatarUrl: string | null;
+  createdAt?: string | null;
+  solvedProblems?: SolvedProblemRecord[];
 }
 
 export interface OAuthProviders {
@@ -23,6 +26,7 @@ export interface AuthContextValue {
   authError: string | null;
   refreshUser: () => Promise<boolean>;
   logout: () => Promise<void>;
+  recordSolvedProblem: (problemId: string, language: SupportedLanguage) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

@@ -8,6 +8,12 @@ declare global {
       email?: string | null;
       emailVerified: boolean;
       avatarUrl?: string | null;
+      createdAt?: Date;
+      solvedProblems?: Array<{
+        problemId: string;
+        language: string;
+        solvedAt: Date;
+      }>;
     }
   }
 }
