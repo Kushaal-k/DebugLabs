@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { DsaDashboard } from './components/dsa/DsaDashboard';
+import { ProfileDashboard } from './components/profile/ProfileDashboard';
 import { AuthPage } from './components/auth/AuthPage';
 import {
   OAuthCallback,
@@ -31,6 +32,7 @@ import {
   runDsaTestCases,
   submitDsaSolution,
 } from './services/dsaService';
+import { useAuth } from './context/useAuth';
 
 const INITIAL_LANGUAGE: SupportedLanguage = 'javascript';
 
@@ -43,7 +45,29 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   csharp: 'Solution.cs',
 };
 
+function ProfileRoute() {
+  const [problems, setProblems] = useState<DsaProblemSummary[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    void fetchDsaProblems()
+      .then((list) => {
+        if (isMounted) setProblems(list);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return <ProfileDashboard problems={problems} isLoading={isLoading} />;
+}
+
 function LabApp() {
+  const { recordSolvedProblem } = useAuth();
   const [showDashboard, setShowDashboard] = useState(true);
 
   const [currentProblem, setCurrentProblem] = useState<DsaProblem>(
@@ -315,6 +339,9 @@ function LabApp() {
       );
 
       setDsaSubmissionResult(result);
+      if (result.status === 'Accepted') {
+        recordSolvedProblem(currentProblem.id, selectedLanguage);
+      }
     } catch (error) {
       console.error('Submission error:', error);
     } finally {
@@ -439,6 +466,7 @@ export default function App() {
     <Routes>
       <Route element={<RequireAuthenticated />}>
         <Route path="/" element={<LabApp />} />
+        <Route path="/profile" element={<ProfileRoute />} />
       </Route>
       <Route path="/auth/callback" element={<OAuthCallback />} />
       <Route element={<RedirectAuthenticated />}>
