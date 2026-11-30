@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bug,
   Check,
+  CheckCircle2,
   ChevronDown,
   Search,
   SlidersHorizontal,
@@ -10,12 +11,13 @@ import {
   Loader2,
   LogOut,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ThemeToggle } from '../common/theme';
 import { LabShell } from '../common/LabShell';
 import { DEFAULT_DSA_PROBLEMS } from '../../data/dsaScenarios';
 import type { DsaDifficulty, DsaProblem, DsaProblemSummary } from '../../types/dsa';
 import { useAuth } from '../../context/useAuth';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface Props {
   problems?: (DsaProblem | DsaProblemSummary)[];
@@ -129,6 +131,17 @@ export function DsaDashboard({
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
+  const solvedIds = useMemo(
+    () =>
+      new Set([
+        ...(user?.solvedProblems?.map((item) => item.problemId) ?? []),
+        ...problems
+          .filter((problem) => 'solved' in problem && problem.solved)
+          .map((problem) => problem.id),
+      ]),
+    [problems, user?.solvedProblems]
+  );
+
   const topics = useMemo(
     () =>
       [...new Set(problems.map((problem) => problem.category))].sort(),
@@ -199,12 +212,21 @@ export function DsaDashboard({
               </span>
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <span
-                title={user?.displayName}
-                className="max-w-20 truncate text-xs text-lab-secondary sm:max-w-32"
+              <Link
+                to="/profile"
+                title={`View ${user?.displayName || 'profile'} dashboard`}
+                aria-label={`Open profile dashboard for ${user?.displayName || 'user'}`}
+                className="flex h-8 min-w-0 items-center gap-2 rounded-full pl-1 pr-2.5 text-xs text-lab-secondary transition-colors hover:bg-lab-line/10 hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
               >
-                {user?.displayName}
-              </span>
+                <UserAvatar
+                  name={user?.displayName}
+                  avatarUrl={user?.avatarUrl}
+                  size="sm"
+                />
+                <span className="max-w-20 truncate sm:max-w-32">
+                  {user?.displayName}
+                </span>
+              </Link>
               <ThemeToggle />
               <button
                 type="button"
@@ -356,6 +378,8 @@ export function DsaDashboard({
                   .replace(/\s+/g, ' ')
                   .trim();
 
+                const isSolved = solvedIds.has(problem.id);
+
                 return (
                   <li key={problem.id}>
                     <button
@@ -365,8 +389,14 @@ export function DsaDashboard({
                       className="glass glass-interactive group flex w-full cursor-pointer items-center gap-4 rounded-2xl px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive sm:px-5"
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">
-                          {problem.title}
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                          <span className="truncate">{problem.title}</span>
+                          {isSolved && (
+                            <CheckCircle2
+                              aria-label="Solved"
+                              className="h-3.5 w-3.5 shrink-0 text-lab-positive"
+                            />
+                          )}
                         </span>
                         <span className="mt-1 block truncate text-xs leading-5 text-lab-secondary">
                           {description}
