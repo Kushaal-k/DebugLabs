@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { DsaDashboard } from './components/dsa/DsaDashboard';
 import { ProfileDashboard } from './components/profile/ProfileDashboard';
@@ -32,6 +32,11 @@ import {
   runDsaTestCases,
   submitDsaSolution,
 } from './services/dsaService';
+import {
+  clearCodeDraft,
+  resolveProblemCode,
+  writeCodeDraft,
+} from './services/codeDrafts';
 import { useAuth } from './context/useAuth';
 
 const INITIAL_LANGUAGE: SupportedLanguage = 'javascript';
@@ -44,6 +49,21 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   c: 'solution.c',
   csharp: 'Solution.cs',
 };
+
+function buildSolutionFile(
+  problem: DsaProblem,
+  language: SupportedLanguage,
+  accountId: string | null | undefined
+): ProjectFile {
+  const starterCode = problem.starterCode[language] || '';
+  return {
+    id: 'dsa-solution',
+    name: FILE_NAMES[language] || 'solution.js',
+    folder: 'root',
+    language,
+    content: resolveProblemCode(accountId, problem.id, language, starterCode),
+  };
+}
 
 function ProfileRoute() {
   const [problems, setProblems] = useState<DsaProblemSummary[]>([]);
@@ -67,7 +87,8 @@ function ProfileRoute() {
 }
 
 function LabApp() {
-  const { recordSolvedProblem } = useAuth();
+  const { user, recordSolvedProblem } = useAuth();
+  const accountId = user?.id;
   const [showDashboard, setShowDashboard] = useState(true);
 
   const [currentProblem, setCurrentProblem] = useState<DsaProblem>(
@@ -77,15 +98,23 @@ function LabApp() {
   const [selectedLanguage, setSelectedLanguage] =
     useState<SupportedLanguage>(INITIAL_LANGUAGE);
 
-  const [files, setFiles] = useState<ProjectFile[]>([
-    {
-      id: 'dsa-solution',
-      name: FILE_NAMES[INITIAL_LANGUAGE],
-      folder: 'root',
-      language: INITIAL_LANGUAGE,
-      content: DEFAULT_DSA_PROBLEMS[0].starterCode[INITIAL_LANGUAGE] || '',
-    },
+  const [files, setFiles] = useState<ProjectFile[]>(() => [
+    buildSolutionFile(DEFAULT_DSA_PROBLEMS[0], INITIAL_LANGUAGE, accountId),
   ]);
+
+  const accountIdRef = useRef(accountId);
+  const selectedLanguageRef = useRef(selectedLanguage);
+  const problemRequestRef = useRef(0);
+  const hasUserSelectedProblemRef = useRef(false);
+  const prevAccountIdRef = useRef(accountId);
+
+  useEffect(() => {
+    accountIdRef.current = accountId;
+  }, [accountId]);
+
+  useEffect(() => {
+    selectedLanguageRef.current = selectedLanguage;
+  }, [selectedLanguage]);
 
   const [bottomTab, setBottomTab] =
     useState<BottomPanelTab>('testcases');
@@ -168,18 +197,20 @@ function LabApp() {
         if (list && list.length > 0) {
           setProblems(list);
           const firstProblem = await fetchDsaProblem(list[0].id);
-          if (isMounted && firstProblem) {
+          if (
+            isMounted &&
+            firstProblem &&
+            !hasUserSelectedProblemRef.current
+          ) {
+            const language = selectedLanguageRef.current;
             setCurrentProblem(firstProblem);
             setTestCases(firstProblem.testCases);
             setFiles([
-              {
-                id: 'dsa-solution',
-                name: FILE_NAMES[INITIAL_LANGUAGE] || 'solution.js',
-                folder: 'root',
-                language: INITIAL_LANGUAGE,
-                content:
-                  firstProblem.starterCode[INITIAL_LANGUAGE] || '',
-              },
+              buildSolutionFile(
+                firstProblem,
+                language,
+                accountIdRef.current
+              ),
             ]);
           }
         }
@@ -195,23 +226,37 @@ function LabApp() {
     };
   }, []);
 
-  const activeFile = files[0];
-
-  const handleCodeChange = (newValue: string | undefined) => {
-    if (newValue === undefined) {
+  useEffect(() => {
+    if (prevAccountIdRef.current === accountId) {
       return;
     }
+    prevAccountIdRef.current = accountId;
+    setFiles([buildSolutionFile(currentProblem, selectedLanguage, accountId)]);
+  }, [accountId, currentProblem, selectedLanguage]);
 
-    setFiles((previous) =>
-      previous.map((file) =>
-        file.id === 'dsa-solution'
-          ? { ...file, content: newValue }
-          : file
-      )
-    );
-  };
+  const activeFile = files[0];
+
+  const handleCodeChange = useCallback(
+    (newValue: string | undefined) => {
+      if (newValue === undefined) {
+        return;
+      }
+
+      writeCodeDraft(accountId, currentProblem.id, selectedLanguage, newValue);
+
+      setFiles((previous) =>
+        previous.map((file) =>
+          file.id === 'dsa-solution'
+            ? { ...file, content: newValue }
+            : file
+        )
+      );
+    },
+    [accountId, currentProblem.id, selectedLanguage]
+  );
 
   const handleReset = () => {
+    clearCodeDraft(accountId, currentProblem.id, selectedLanguage);
     setFiles([
       {
         id: 'dsa-solution',
@@ -228,34 +273,29 @@ function LabApp() {
 
   const handleSelectLanguage = (newLanguage: SupportedLanguage) => {
     setSelectedLanguage(newLanguage);
+    selectedLanguageRef.current = newLanguage;
 
-    setFiles([
-      {
-        id: 'dsa-solution',
-        name: FILE_NAMES[newLanguage] || 'solution.js',
-        folder: 'root',
-        language: newLanguage,
-        content: currentProblem.starterCode[newLanguage] || '',
-      },
-    ]);
+    setFiles([buildSolutionFile(currentProblem, newLanguage, accountId)]);
   };
 
   const handleSelectProblem = async (problemId: string) => {
+    hasUserSelectedProblemRef.current = true;
+    const requestId = ++problemRequestRef.current;
+
     try {
       const problem = await fetchDsaProblem(problemId);
+      if (requestId !== problemRequestRef.current) {
+        return;
+      }
+
+      const language = selectedLanguageRef.current;
       setCurrentProblem(problem);
       setTestCases(problem.testCases);
       setDsaRunSummary(null);
       setDsaSubmissionResult(null);
 
       setFiles([
-        {
-          id: 'dsa-solution',
-          name: FILE_NAMES[selectedLanguage] || 'solution.js',
-          folder: 'root',
-          language: selectedLanguage,
-          content: problem.starterCode[selectedLanguage] || '',
-        },
+        buildSolutionFile(problem, language, accountIdRef.current),
       ]);
     } catch (err: unknown) {
       console.error('Failed to load problem:', err);
@@ -360,23 +400,7 @@ function LabApp() {
         isLoading={isLoadingProblems}
         onOpenProblem={(problem) => {
           if (problem.id !== currentProblem.id) {
-            const solution = files[0];
-
-            const hasEdits =
-              solution &&
-              solution.content !==
-                currentProblem.starterCode[selectedLanguage];
-
-            if (
-              hasEdits &&
-              !window.confirm(
-                'Open another question? Your current workspace edits will be replaced.'
-              )
-            ) {
-              return;
-            }
-
-            handleSelectProblem(problem.id);
+            void handleSelectProblem(problem.id);
           }
 
           setShowDashboard(false);
