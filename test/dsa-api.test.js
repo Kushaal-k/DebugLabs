@@ -175,4 +175,45 @@ int main() {
   assert.equal(submissionResult.status, "Accepted");
   assert.ok(submissionResult.totalCount > 3); // Includes hidden test cases!
   assert.equal(submissionResult.passedCount, submissionResult.totalCount);
+
+  // Hidden-case expected outputs must stay out of submission responses
+  assert.ok(Array.isArray(submissionResult.details));
+  const hiddenDetails = submissionResult.details.filter((d) => d.hidden);
+  assert.ok(hiddenDetails.length > 0);
+  for (const detail of hiddenDetails) {
+    assert.equal("expectedOutput" in detail, false);
+    assert.equal(detail.expectedOutput, undefined);
+  }
+  const publicDetails = submissionResult.details.filter((d) => !d.hidden);
+  assert.ok(publicDetails.length > 0);
+  for (const detail of publicDetails) {
+    assert.equal(typeof detail.expectedOutput, "string");
+  }
+
+  // 6. Reject missing or empty test sets
+  const resEmptyCustom = await fetch(
+    `http://127.0.0.1:${serverPort}/api/v1/dsa/problems/two-sum/run`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        problemId: "two-sum",
+        language: "javascript",
+        code: twoSum.starterCode.javascript,
+        customTestCases: [],
+      }),
+    }
+  );
+  assert.equal(resEmptyCustom.status, 400);
+
+  const resEmptyBatch = await fetch(`http://127.0.0.1:${enginePort}/execute-batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      language: "javascript",
+      code: twoSum.starterCode.javascript,
+      cases: [],
+    }),
+  });
+  assert.equal(resEmptyBatch.status, 400);
 });

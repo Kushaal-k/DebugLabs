@@ -106,7 +106,7 @@ export interface DsaTestCaseResult {
   passed: boolean;
   verdict?: DsaVerdictStatus;
   actualOutput: string;
-  expectedOutput: string;
+  expectedOutput?: string;
   executionTimeMs: number;
   memoryUsedKb?: number;
   errorMessage?: string;

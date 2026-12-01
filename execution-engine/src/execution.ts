@@ -368,7 +368,9 @@ function getSingleRunCommand(language: SUPPORTED_LANGUAGES, entrypoint: string):
 // Runs all test cases in one container: compiles once, loops over inputs, and splits outputs by marker.
 export async function executeBatch(payload: BatchExecutionPayload): Promise<BatchExecutionResult> {
   const { language, cases } = payload;
-  if (cases.length === 0) return { results: [] };
+  if (!Array.isArray(cases) || cases.length === 0) {
+    throw new Error("Batch execution requires at least one test case");
+  }
 
   const entrypoint = payload.entrypoint || DEFAULT_ENTRYPOINTS[language];
   const userFiles: ExecutionFile[] =

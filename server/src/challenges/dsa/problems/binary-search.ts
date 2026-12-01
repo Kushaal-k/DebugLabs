@@ -159,7 +159,9 @@ int main() {
 }
 //} Driver Code Ends
 `,
-    java: `class Solution {
+    java: `import java.util.*;
+
+class Solution {
     public int search(int[] nums, int target) {
         int left = 0, right = nums.length - 1;
 
@@ -180,8 +182,6 @@ int main() {
 
 //{ Driver Code Starts
 // Initial Template for Java
-import java.util.*;
-
 public class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);

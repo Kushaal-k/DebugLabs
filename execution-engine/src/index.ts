@@ -44,10 +44,11 @@ app.post("/execute-batch", async (req, res) => {
   if (
     (!payload.code && (!payload.files || payload.files.length === 0)) ||
     !payload.language ||
-    !Array.isArray(payload.cases)
+    !Array.isArray(payload.cases) ||
+    payload.cases.length === 0
   ) {
     return res.status(400).json({
-      error: "Missing required fields: code or files, language, and cases array",
+      error: "Missing required fields: code or files, language, and non-empty cases array",
     });
   }
 

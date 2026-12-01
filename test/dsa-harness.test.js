@@ -46,6 +46,7 @@ async function waitForHealth(port, expectedService, timeoutMs = 10000) {
 
 
 const {
+  assertValidTestCases,
   buildDsaExecutionPayload,
   evaluateTestCase,
   summarizeRun,
@@ -112,6 +113,38 @@ test("summarizeRun computes verdicts accurately", () => {
   const ceSummary = summarizeRun([rCompile], 5);
   assert.equal(ceSummary.status, "failed");
   assert.equal(ceSummary.verdict, "Compilation Error");
+});
+
+test("grader rejects missing or empty test sets and omits expectedOutput for hidden cases", () => {
+  assert.throws(() => assertValidTestCases(undefined), /non-empty array/);
+  assert.throws(() => assertValidTestCases(null), /non-empty array/);
+  assert.throws(() => assertValidTestCases([]), /non-empty array/);
+  assert.throws(() => assertValidTestCases([{ id: "tc-1", input: "1" }]), /invalid test case/);
+  assert.throws(() => summarizeRun([], 0), /empty test case results/);
+
+  const hiddenPass = evaluateTestCase("42", "", 0, 10, {
+    id: "htc-1",
+    name: "Hidden Case 1",
+    input: "1\n42",
+    expectedOutput: "42",
+    hidden: true,
+  });
+  assert.equal(hiddenPass.passed, true);
+  assert.equal(hiddenPass.hidden, true);
+  assert.equal(hiddenPass.expectedOutput, undefined);
+  assert.equal("expectedOutput" in hiddenPass, false);
+
+  const hiddenFail = evaluateTestCase("0", "", 0, 10, {
+    id: "htc-2",
+    name: "Hidden Case 2",
+    input: "1\n42",
+    expectedOutput: "42",
+    hidden: true,
+  });
+  assert.equal(hiddenFail.passed, false);
+  assert.equal(hiddenFail.hidden, true);
+  assert.equal(hiddenFail.expectedOutput, undefined);
+  assert.equal("expectedOutput" in hiddenFail, false);
 });
 
 test("evaluateTestCase and summarizeRun classify TLE, MLE, Runtime Error, Internal Error, and memoryUsedKb", () => {

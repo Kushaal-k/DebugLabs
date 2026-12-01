@@ -56,6 +56,21 @@ function getVerdict(
   return actual === expected ? "Accepted" : "Wrong Answer";
 }
 
+export function assertValidTestCases(
+  cases: readonly DsaTestCase[] | null | undefined,
+  label = "Test cases"
+): asserts cases is DsaTestCase[] {
+  if (!Array.isArray(cases) || cases.length === 0) {
+    throw new Error(`${label} must be a non-empty array`);
+  }
+
+  for (const tc of cases) {
+    if (!tc || typeof tc.input !== "string" || typeof tc.expectedOutput !== "string") {
+      throw new Error(`${label} contain an invalid test case definition`);
+    }
+  }
+}
+
 export function evaluateTestCase(
   stdout: string,
   error: string,
@@ -65,7 +80,7 @@ export function evaluateTestCase(
   options: { memoryUsedBytes?: number; timeLimitMs?: number; memoryLimitMb?: number } = {}
 ): DsaTestCaseResult {
   const actual = (stdout || "").trim().replace(/\r\n/g, "\n");
-  const expected = (tc.expectedOutput || "").trim().replace(/\r\n/g, "\n");
+  const expected = (tc.expectedOutput ?? "").trim().replace(/\r\n/g, "\n");
   const memoryUsedKb =
     options.memoryUsedBytes !== undefined
       ? Math.round(options.memoryUsedBytes / 1024)
@@ -83,21 +98,30 @@ export function evaluateTestCase(
   );
   const passed = verdict === "Accepted";
 
-  return {
+  const result: DsaTestCaseResult = {
     testCaseId: tc.id,
     testCaseName: tc.name || tc.id,
     passed,
     verdict,
     actualOutput: actual || (error ? error.trim() : "No output"),
-    expectedOutput: tc.expectedOutput.trim(),
     executionTimeMs: Math.round(timeMs * 100) / 100,
     memoryUsedKb,
     errorMessage: passed ? undefined : error || verdict,
     hidden: tc.hidden,
   };
+
+  if (!tc.hidden) {
+    result.expectedOutput = (tc.expectedOutput ?? "").trim();
+  }
+
+  return result;
 }
 
 export function summarizeRun(results: DsaTestCaseResult[], totalTimeMs: number): DsaRunSummary {
+  if (!Array.isArray(results) || results.length === 0) {
+    throw new Error("Cannot summarize empty test case results");
+  }
+
   const passed = results.filter((r) => r.passed).length;
   const total = results.length;
   const isOk = passed === total;

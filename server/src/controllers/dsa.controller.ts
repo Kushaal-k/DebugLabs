@@ -12,6 +12,7 @@ import type {
   SupportedLanguage,
 } from "@debugLabs/shared";
 import {
+  assertValidTestCases,
   getDsaProblemSummaries,
   getDsaProblemForClient,
   getDsaProblemWithHidden,
@@ -45,6 +46,8 @@ async function runCases(
   cases: DsaTestCase[],
   limits?: { timeLimitMs?: number; memoryLimitMb?: number }
 ): Promise<DsaRunSummary> {
+  assertValidTestCases(cases, "Test cases");
+
   const batch = await executeBatchViaEngine({
     language,
     code,
@@ -147,7 +150,19 @@ export const runProblem = async (
     const problem = getDsaProblemWithHidden(id);
     if (!problem) return res.status(404).json({ error: "Problem not found" });
 
-    const cases = customTestCases?.length ? customTestCases : problem.testCases;
+    if (customTestCases !== undefined) {
+      try {
+        assertValidTestCases(customTestCases, "Custom test cases");
+      } catch (validationError: any) {
+        return res.status(400).json({ error: validationError.message });
+      }
+    }
+
+    const cases = customTestCases ?? problem.testCases;
+    if (!Array.isArray(cases) || cases.length === 0) {
+      return res.status(500).json({ error: "Problem test cases are missing or empty" });
+    }
+
     const summary = await runCases(language, code, cases, {
       timeLimitMs: problem.timeLimitMs,
       memoryLimitMb: problem.memoryLimitMb,
@@ -170,10 +185,22 @@ export const submitProblem = async (
     const problem = getDsaProblemWithHidden(id);
     if (!problem) return res.status(404).json({ error: "Problem not found" });
 
-    const allCases = [...problem.testCases, ...(problem.hiddenTestCases || [])];
+    const sampleCases = Array.isArray(problem.testCases) ? problem.testCases : [];
+    const hiddenCases = Array.isArray(problem.hiddenTestCases) ? problem.hiddenTestCases : [];
+    const allCases = [...sampleCases, ...hiddenCases];
+    if (sampleCases.length === 0 || hiddenCases.length === 0 || allCases.length === 0) {
+      return res.status(500).json({ error: "Problem test sets are missing or empty" });
+    }
+
     const summary = await runCases(language, code, allCases, {
       timeLimitMs: problem.timeLimitMs,
       memoryLimitMb: problem.memoryLimitMb,
+    });
+
+    const sanitizedDetails = summary.results.map((detail) => {
+      if (!detail.hidden) return detail;
+      const { expectedOutput: _omitted, ...rest } = detail;
+      return rest;
     });
 
     const result: DsaSubmissionResult = {
@@ -184,7 +211,7 @@ export const submitProblem = async (
       totalCount: summary.total,
       executionTimeMs: summary.executionTimeMs,
       memoryUsedKb: summary.memoryUsedKb,
-      details: summary.results,
+      details: sanitizedDetails,
     };
 
     if (result.status === "Accepted" && req.isAuthenticated?.() && req.user?.id) {
