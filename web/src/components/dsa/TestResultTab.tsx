@@ -149,9 +149,9 @@ export function TestResultTab({
               Expected output
             </div>
             <div className="rounded-lg border border-lab-line/[0.08] bg-lab-recess/40 px-3 py-1.5 font-mono text-xs text-lab-ink">
-              {activeResult.hidden && !activeResult.passed
+              {activeResult.hidden
                 ? '[Hidden test case output]'
-                : activeResult.expectedOutput}
+                : (activeResult.expectedOutput ?? '')}
             </div>
           </div>
         </div>

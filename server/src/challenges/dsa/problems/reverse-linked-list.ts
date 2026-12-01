@@ -62,10 +62,9 @@ class Solution {
     let prev = null;
     let curr = head;
     while (curr) {
-      const next = curr.next;
       curr.next = prev;
       prev = curr;
-      curr = next;
+      curr = curr.next;
     }
     return prev;
   }
@@ -119,10 +118,9 @@ class Solution:
         prev = None
         curr = head
         while curr:
-            next_node = curr.next
             curr.next = prev
             prev = curr
-            curr = next_node
+            curr = curr.next
         return prev
 
 # { Driver Code Starts
@@ -175,10 +173,9 @@ public:
         ListNode* prev = nullptr;
         ListNode* curr = head;
         while (curr) {
-            ListNode* next = curr->next;
             curr->next = prev;
             prev = curr;
-            curr = next;
+            curr = curr->next;
         }
         return prev;
     }
@@ -218,7 +215,9 @@ int main() {
 }
 //} Driver Code Ends
 `,
-    java: `class ListNode {
+    java: `import java.util.*;
+
+class ListNode {
     int val;
     ListNode next;
     ListNode(int val) { this.val = val; }
@@ -229,10 +228,9 @@ class Solution {
         ListNode prev = null;
         ListNode curr = head;
         while (curr != null) {
-            ListNode next = curr.next;
             curr.next = prev;
             prev = curr;
-            curr = next;
+            curr = curr.next;
         }
         return prev;
     }
@@ -240,8 +238,6 @@ class Solution {
 
 //{ Driver Code Starts
 // Initial Template for Java
-import java.util.*;
-
 public class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
