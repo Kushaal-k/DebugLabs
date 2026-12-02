@@ -446,6 +446,15 @@ function LabApp() {
     );
   }
 
+  const problemList = problems.length > 0 ? problems : DEFAULT_DSA_PROBLEMS;
+  const currentProblemIndex = problemList.findIndex(
+    (problem) => problem.id === currentProblem.id
+  );
+  const nextProblem =
+    currentProblemIndex >= 0 && currentProblemIndex + 1 < problemList.length
+      ? problemList[currentProblemIndex + 1]
+      : null;
+
   return (
     <LabShell>
       <div className="relative z-10 flex h-full flex-col gap-2.5 p-2.5 select-none">
@@ -525,6 +534,15 @@ function LabApp() {
         passedCount={completionDialog?.passedCount ?? 0}
         totalCount={completionDialog?.totalCount ?? 0}
         executionTimeMs={completionDialog?.executionTimeMs}
+        nextProblemTitle={nextProblem?.title ?? null}
+        onNextQuestion={
+          nextProblem
+            ? () => {
+                setCompletionDialog(null);
+                void handleSelectProblem(nextProblem.id);
+              }
+            : undefined
+        }
         onBackToLabs={() => {
           setCompletionDialog(null);
           setShowDashboard(true);
