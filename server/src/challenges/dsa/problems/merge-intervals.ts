@@ -21,8 +21,8 @@ export const MERGE_INTERVALS_PROBLEM: DsaProblem = {
   bugDescription:
     "The code iterates through intervals assuming they are already sorted by start time. When unsorted inputs are given, intervals that should merge are wrongly appended as disjoint entries.",
   hints: [
-    "Sort the intervals by their start time before merging.",
-    "Compare each interval's start with the end of the last merged interval.",
+    "Trace what happens when the intervals arrive out of order.",
+    "Sort by start time, then compare each interval's start with the end of the last merged interval.",
   ],
   examples: [
     {
