@@ -21,8 +21,8 @@ export const REVERSE_LINKED_LIST_PROBLEM: DsaProblem = {
   bugDescription:
     "In the reversal loop, `curr.next = prev` is reassigned before saving a reference to the remaining list, breaking the chain prematurely.",
   hints: [
-    "Always store `next_node = curr.next` before overwriting `curr.next`.",
-    "Advance `prev = curr` and `curr = next_node`.",
+    "Trace what happens to the remaining list when you overwrite `curr.next`.",
+    "Save `curr.next` before reversing the link, then advance to the saved node.",
   ],
   examples: [
     {

@@ -21,8 +21,8 @@ export const COIN_CHANGE_PROBLEM: DsaProblem = {
   bugDescription:
     "The dynamic programming array `dp` is initialized with 0 instead of infinity (amount + 1). Because 0 is smaller than any coin count, `min(dp[a], dp[a - coin] + 1)` always chooses 0.",
   hints: [
-    "Initialize DP entries with infinity (or `amount + 1`), not 0.",
-    "Keep base case `dp[0] = 0`.",
+    "Inspect how `dp` represents amounts that have not been reached yet.",
+    "Initialize those entries to infinity (or `amount + 1`) and keep `dp[0] = 0`.",
   ],
   examples: [
     {

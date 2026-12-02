@@ -190,7 +190,40 @@ export function DsaProblemTab({
             ))}
           </ul>
         </section>
+
+        <ProblemHints
+          key={currentProblem.id}
+          hints={currentProblem.hints ?? []}
+        />
       </div>
     </div>
+  );
+}
+
+function ProblemHints({ hints }: { hints: string[] }) {
+  const [visibleCount, setVisibleCount] = useState(0);
+
+  if (hints.length === 0) return null;
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-xs font-medium text-lab-muted">Hints</h2>
+      <ol aria-live="polite" className="list-decimal space-y-2 pl-5">
+        {hints.slice(0, visibleCount).map((hint, index) => (
+          <li key={index}>
+            <MarkdownContent content={hint} />
+          </li>
+        ))}
+      </ol>
+      {visibleCount < hints.length && (
+        <button
+          type="button"
+          onClick={() => setVisibleCount((count) => count + 1)}
+          className="glass-inset cursor-pointer rounded-lg px-3 py-1.5 text-xs text-lab-ink hover:bg-lab-line/[0.08]"
+        >
+          Reveal hint
+        </button>
+      )}
+    </section>
   );
 }

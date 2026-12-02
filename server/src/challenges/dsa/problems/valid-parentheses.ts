@@ -20,8 +20,8 @@ export const VALID_PARENTHESES_PROBLEM: DsaProblem = {
   bugDescription:
     "The code fails to verify that the stack is completely empty at the end, returning true even if unmatched opening brackets remain.",
   hints: [
-    "Always check whether the stack is non-empty before attempting to pop.",
-    "At the end of string traversal, make sure the stack is completely empty (`stack.length === 0`).",
+    "Trace what remains on the stack after processing an unmatched opening bracket.",
+    "Return true only if the bracket checks succeeded and the stack is empty.",
   ],
   examples: [
     {
