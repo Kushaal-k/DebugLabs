@@ -26,6 +26,7 @@ import {
   type BottomPanelTab,
 } from './components/terminal/OutputTerminal';
 import { DsaProblemTab } from './components/dsa/DsaProblemTab';
+import { LabCompletionDialog } from './components/dsa/LabCompletionDialog';
 import {
   fetchDsaProblems,
   fetchDsaProblem,
@@ -37,7 +38,15 @@ import {
   resolveProblemCode,
   writeCodeDraft,
 } from './services/codeDrafts';
+import { isLabSubmissionCompleted } from './services/labCompletion';
 import { useAuth } from './context/useAuth';
+
+interface CompletionDialogState {
+  problemTitle: string;
+  passedCount: number;
+  totalCount: number;
+  executionTimeMs?: number;
+}
 
 const INITIAL_LANGUAGE: SupportedLanguage = 'javascript';
 
@@ -134,6 +143,13 @@ function LabApp() {
 
   const [isDsaRunning, setIsDsaRunning] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [completionDialog, setCompletionDialog] =
+    useState<CompletionDialogState | null>(null);
+  const currentProblemIdRef = useRef(currentProblem.id);
+
+  useEffect(() => {
+    currentProblemIdRef.current = currentProblem.id;
+  }, [currentProblem.id]);
 
   // Panel sizing and resizer states
   const [leftWidth, setLeftWidth] = useState<number>(520);
@@ -269,6 +285,7 @@ function LabApp() {
     setTestCases(currentProblem.testCases);
     setDsaRunSummary(null);
     setDsaSubmissionResult(null);
+    setCompletionDialog(null);
   };
 
   const handleSelectLanguage = (newLanguage: SupportedLanguage) => {
@@ -293,6 +310,7 @@ function LabApp() {
       setTestCases(problem.testCases);
       setDsaRunSummary(null);
       setDsaSubmissionResult(null);
+      setCompletionDialog(null);
 
       setFiles([
         buildSolutionFile(problem, language, accountIdRef.current),
@@ -337,6 +355,7 @@ function LabApp() {
 
     setIsDsaRunning(true);
     setDsaSubmissionResult(null);
+    setCompletionDialog(null);
     setBottomTab('results');
 
     try {
@@ -367,20 +386,36 @@ function LabApp() {
       return;
     }
 
+    const submittedProblemId = currentProblem.id;
+    const submittedProblemTitle = currentProblem.title;
+
     setIsSubmitting(true);
     setDsaRunSummary(null);
+    setCompletionDialog(null);
     setBottomTab('results');
 
     try {
       const result = await submitDsaSolution(
-        currentProblem.id,
+        submittedProblemId,
         selectedLanguage,
         solutionFile.content
       );
 
+      if (currentProblemIdRef.current !== submittedProblemId) {
+        return;
+      }
+
       setDsaSubmissionResult(result);
       if (result.status === 'Accepted') {
-        recordSolvedProblem(currentProblem.id, selectedLanguage);
+        recordSolvedProblem(submittedProblemId, selectedLanguage);
+      }
+      if (isLabSubmissionCompleted(result)) {
+        setCompletionDialog({
+          problemTitle: submittedProblemTitle,
+          passedCount: result.passedCount,
+          totalCount: result.totalCount,
+          executionTimeMs: result.executionTimeMs,
+        });
       }
     } catch (error) {
       console.error('Submission error:', error);
@@ -389,7 +424,9 @@ function LabApp() {
     }
   }, [
     currentProblem.id,
+    currentProblem.title,
     files,
+    recordSolvedProblem,
     selectedLanguage,
   ]);
 
@@ -481,6 +518,19 @@ function LabApp() {
           }`}
         />
       )}
+
+      <LabCompletionDialog
+        isOpen={completionDialog !== null}
+        problemTitle={completionDialog?.problemTitle ?? currentProblem.title}
+        passedCount={completionDialog?.passedCount ?? 0}
+        totalCount={completionDialog?.totalCount ?? 0}
+        executionTimeMs={completionDialog?.executionTimeMs}
+        onBackToLabs={() => {
+          setCompletionDialog(null);
+          setShowDashboard(true);
+        }}
+        onKeepWorking={() => setCompletionDialog(null)}
+      />
     </LabShell>
   );
 }
