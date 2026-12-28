@@ -34,6 +34,7 @@ export interface ExecutionPayload {
   language: SUPPORTED_LANGUAGES;
   stdin?: string;
   command?: string;
+  timeoutMs?: number;
 }
 
 export interface ExecutionResult {
