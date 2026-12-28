@@ -286,3 +286,110 @@ test("server jobs endpoint accepts payload and validates submission", async (t) 
     assert.ok(validJson.jobId || validJson.id || validJson._id, "Expected a job ID in response");
   }
 });
+
+test("createWorkspaceArchive handles nested multi-file paths and rejects invalid paths", async () => {
+  const executionModuleUrl = pathToFileURL(
+    path.join(rootDir, "execution-engine", "dist", "execution.js")
+  ).href;
+  const { createWorkspaceArchive, sanitizeRelativePath } = await import(executionModuleUrl);
+  const { Readable } = await import("node:stream");
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const tar = require("tar-stream");
+
+  const archive = await createWorkspaceArchive([
+    { path: "src/app/index.js", content: "console.log('app');" },
+    { path: "src/utils/math.js", content: "export const add = (a, b) => a + b;" },
+  ]);
+
+  const entries = new Map();
+  await new Promise((resolve, reject) => {
+    const extract = tar.extract();
+    extract.on("entry", (header, stream, next) => {
+      const chunks = [];
+      stream.on("data", (chunk) => chunks.push(chunk));
+      stream.on("end", () => {
+        entries.set(header.name, Buffer.concat(chunks).toString("utf-8"));
+        next();
+      });
+      stream.resume();
+    });
+    extract.on("finish", resolve);
+    extract.on("error", reject);
+    Readable.from(archive).pipe(extract);
+  });
+
+  assert.equal(entries.get("workspace/src/app/index.js"), "console.log('app');");
+  assert.equal(entries.get("workspace/src/utils/math.js"), "export const add = (a, b) => a + b;");
+
+  for (const badPath of ["../etc/passwd", "src/\0index.js", "src\\index.js"]) {
+    assert.throws(() => sanitizeRelativePath(badPath), /Invalid file path/);
+  }
+
+  await assert.rejects(
+    () =>
+      createWorkspaceArchive([
+        { path: "src/index.js", content: "a" },
+        { path: "src/./index.js", content: "b" },
+      ]),
+    /Duplicate file path/
+  );
+});
+
+test("resolveRunCommand supports all 6 languages and quotes paths safely", async () => {
+  const executionModuleUrl = pathToFileURL(
+    path.join(rootDir, "execution-engine", "dist", "execution.js")
+  ).href;
+  const { resolveRunCommand, WORKSPACE_DIR } = await import(executionModuleUrl);
+
+  assert.deepEqual(
+    resolveRunCommand({ language: "javascript", code: "" }, "index.js"),
+    ["node", `${WORKSPACE_DIR}/index.js`]
+  );
+  assert.deepEqual(
+    resolveRunCommand({ language: "python", code: "" }, "src/my script.py"),
+    ["python3", `${WORKSPACE_DIR}/src/my script.py`]
+  );
+
+  const cppCmd = resolveRunCommand({ language: "cpp", code: "" }, "main.cpp");
+  assert.ok(cppCmd[2].includes("g++") && !cppCmd[2].includes("$(find"));
+
+  const cCmd = resolveRunCommand({ language: "c", code: "" }, "main.c");
+  assert.ok(cCmd[2].includes("gcc") && !cCmd[2].includes("node") && !cCmd[2].includes("$(find"));
+
+  const javaCmd = resolveRunCommand({ language: "java", code: "" }, "com/example/My Main.java");
+  assert.ok(javaCmd[2].includes("javac") && javaCmd[2].includes("'com.example.My Main'"));
+
+  const csharpCmd = resolveRunCommand({ language: "csharp", code: "" }, "Program.cs");
+  assert.ok(csharpCmd[2].includes("dotnet build") && !csharpCmd[2].includes("node"));
+});
+
+test("clampTimeoutMs enforces bounds and POST /execute rejects invalid payloads", async (t) => {
+  const executionModuleUrl = pathToFileURL(
+    path.join(rootDir, "execution-engine", "dist", "execution.js")
+  ).href;
+  const { clampTimeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS } = await import(executionModuleUrl);
+
+  assert.equal(clampTimeoutMs(undefined), 10_000);
+  assert.equal(clampTimeoutMs(10), MIN_TIMEOUT_MS);
+  assert.equal(clampTimeoutMs(MAX_TIMEOUT_MS + 50_000), MAX_TIMEOUT_MS);
+
+  const port = await getFreePort();
+  const enginePath = path.join(rootDir, "execution-engine", "dist", "index.js");
+  const service = startService(enginePath, { PORT: String(port), HOST: "127.0.0.1" });
+  t.after(() => service.stop());
+
+  await waitForHealth(port, "execution-engine", service);
+
+  for (const body of [
+    { language: "javascript", code: "1", timeoutMs: -5 },
+    { language: "ruby", code: "puts 1" },
+  ]) {
+    const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(res.status, 400);
+  }
+});

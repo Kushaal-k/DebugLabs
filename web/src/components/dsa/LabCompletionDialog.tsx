@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, X } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, X } from 'lucide-react';
 import { formatPassedTestsSummary } from '../../services/labCompletion';
 
 interface Props {
@@ -25,162 +25,130 @@ export function LabCompletionDialog({
   onBackToLabs,
   onKeepWorking,
 }: Props) {
-  const primaryButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
 
-    primaryButtonRef.current?.focus();
+    dialog.showModal();
+    titleRef.current?.focus();
+    return () => dialog.close();
+  }, [isOpen]);
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onKeepWorking();
-      }
-    }
+  if (!isOpen) return null;
 
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onKeepWorking]);
-
-  if (!isOpen) {
-    return null;
-  }
-
-  const summaryText = formatPassedTestsSummary(passedCount, totalCount);
   const hasNextQuestion = Boolean(nextProblemTitle && onNextQuestion);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onKeepWorking();
-        }
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="lab-completion-title"
+      aria-describedby="lab-completion-problem lab-completion-summary"
+      onCancel={(event) => {
+        event.preventDefault();
+        onKeepWorking();
       }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onKeepWorking();
+      }}
+      className="lab-completion-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl border border-lab-line/12 bg-lab-menu p-0 text-lab-ink shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lab-completion-title"
-        aria-describedby="lab-completion-summary"
-        className="relative w-full max-w-[400px] overflow-hidden rounded-3xl border border-lab-line/[0.12] bg-lab-menu/95 p-7 text-lab-ink shadow-[0_24px_64px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-[radial-gradient(ellipse_85%_75%_at_50%_0%,rgba(16,185,129,0.18),transparent_72%)]"
-        />
-
+      <div className="relative">
         <button
           type="button"
+          aria-label="Close completion dialog"
           onClick={onKeepWorking}
-          aria-label="Keep working"
-          title="Keep working"
-          className="absolute right-4 top-4 z-10 flex size-8 cursor-pointer items-center justify-center rounded-full text-lab-muted/70 transition-colors hover:bg-lab-line/[0.08] hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
+          className="absolute top-3 right-3 z-10 grid size-9 cursor-pointer place-items-center rounded-full text-lab-secondary transition-colors hover:bg-lab-line/8 hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
         >
-          <X aria-hidden="true" className="size-4 stroke-[1.75]" />
+          <X aria-hidden="true" className="size-4" />
         </button>
 
-        <div className="relative flex flex-col items-center text-center">
-          <div className="flex size-16 items-center justify-center rounded-full border border-emerald-400/20 bg-emerald-500/10">
-            <div className="flex size-11 items-center justify-center rounded-full border border-emerald-400/25 bg-emerald-500/15 text-lab-positive">
-              <Check aria-hidden="true" className="size-5 stroke-[2.25]" />
+        <div className="bg-[radial-gradient(ellipse_at_top,color-mix(in_srgb,var(--lab-positive)_15%,transparent),transparent_72%)] px-5 pt-7 pb-5 text-center sm:px-8 sm:pt-8">
+          <div
+            aria-hidden="true"
+            className="lab-completion-mark mx-auto mb-5 grid size-20 place-items-center rounded-full border border-lab-positive/15 bg-lab-positive/5"
+          >
+            <div className="grid size-14 place-items-center rounded-full border border-lab-positive/25 bg-lab-positive/12 text-lab-positive">
+              <Check className="size-8 stroke-[2.25]" />
             </div>
           </div>
 
           <h2
+            ref={titleRef}
             id="lab-completion-title"
-            className="mt-5 text-[24px] font-semibold tracking-tight text-lab-ink"
+            tabIndex={-1}
+            className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl"
           >
             Lab complete!
           </h2>
-
-          <p className="mt-1.5 text-sm text-lab-muted">{problemTitle}</p>
+          <p
+            id="lab-completion-problem"
+            className="mt-2 text-sm leading-relaxed break-words text-lab-secondary"
+          >
+            {problemTitle}
+          </p>
         </div>
 
-        <div
-          id="lab-completion-summary"
-          className="relative mt-6 divide-y divide-lab-line/[0.08] overflow-hidden rounded-2xl border border-lab-line/[0.09] bg-lab-line/[0.03]"
-        >
-          <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
-            <span className="flex items-center gap-2 text-lab-secondary">
-              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 stroke-[1.5] text-lab-muted" />
-              <span>Test results</span>
-            </span>
-            <span className="font-medium text-lab-positive tabular-nums">
-              {summaryText}
-            </span>
-          </div>
-
-          {executionTimeMs !== undefined && (
-            <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
-              <span className="flex items-center gap-2 text-lab-secondary">
-                <Clock aria-hidden="true" className="size-4 shrink-0 stroke-[1.5] text-lab-muted" />
-                <span>Execution time</span>
-              </span>
-              <span className="font-mono font-medium text-lab-ink tabular-nums">
-                {executionTimeMs} ms
-              </span>
+        <div className="px-5 pb-5 sm:px-8 sm:pb-7">
+          <dl
+            id="lab-completion-summary"
+            className="glass-inset overflow-hidden rounded-2xl text-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3.5 py-3">
+              <dt className="flex items-center gap-2 text-lab-secondary">
+                <CircleCheck aria-hidden="true" className="size-4 text-lab-positive" />
+                Test results
+              </dt>
+              <dd className="font-medium text-lab-positive tabular-nums">
+                {formatPassedTestsSummary(passedCount, totalCount)}
+              </dd>
             </div>
-          )}
-        </div>
 
-        <div className="relative mt-6 space-y-3">
-          {hasNextQuestion ? (
-            <>
+            {executionTimeMs !== undefined && (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-lab-line/8 px-3.5 py-3">
+                <dt className="flex items-center gap-2 text-lab-secondary">
+                  <Clock aria-hidden="true" className="size-4" />
+                  Execution time
+                </dt>
+                <dd className="font-mono text-xs text-lab-ink tabular-nums">
+                  {executionTimeMs} ms
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          <div className="mt-5 grid gap-2">
+            {hasNextQuestion && (
               <button
-                ref={primaryButtonRef}
                 type="button"
                 onClick={onNextQuestion}
-                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-emerald-300/35 bg-emerald-400 px-4 py-3 text-left text-emerald-950 shadow-[0_8px_24px_rgba(16,185,129,0.28)] transition-colors hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
+                className="flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-xl bg-emerald-400 px-4 py-2.5 text-left text-emerald-950 transition-colors hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
               >
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-semibold leading-tight text-emerald-950">
-                    Next question
-                  </span>
-                  <span className="mt-0.5 block truncate text-xs text-emerald-950/75">
-                    {nextProblemTitle}
-                  </span>
+                  <span className="block text-sm font-semibold">Next question</span>
+                  <span className="block text-xs break-words">{nextProblemTitle}</span>
                 </span>
-                <ArrowRight aria-hidden="true" className="size-4 shrink-0 stroke-[2]" />
+                <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
               </button>
+            )}
 
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={onBackToLabs}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-lab-secondary transition-colors hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
-                >
-                  <ArrowLeft aria-hidden="true" className="size-3.5 stroke-[1.75]" />
-                  Back to Labs
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <button
-                ref={primaryButtonRef}
-                type="button"
-                onClick={onBackToLabs}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-300/35 bg-emerald-400 px-4 py-3 text-[13px] font-semibold text-emerald-950 shadow-[0_8px_24px_rgba(16,185,129,0.28)] transition-colors hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
-              >
-                <ArrowLeft aria-hidden="true" className="size-4 stroke-[2]" />
-                Back to Labs
-              </button>
-
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={onKeepWorking}
-                  className="inline-flex cursor-pointer items-center rounded-full px-3 py-1.5 text-xs font-medium text-lab-secondary transition-colors hover:text-lab-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive"
-                >
-                  Keep working
-                </button>
-              </div>
-            </>
-          )}
+            <button
+              type="button"
+              onClick={onBackToLabs}
+              className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lab-positive ${
+                hasNextQuestion
+                  ? 'text-lab-secondary hover:bg-lab-line/8 hover:text-lab-ink'
+                  : 'bg-emerald-400 text-emerald-950 hover:bg-emerald-300'
+              }`}
+            >
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Back to Labs
+            </button>
+          </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </dialog>
   );
 }

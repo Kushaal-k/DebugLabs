@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import Dockerode from "dockerode";
 import tar from "tar-stream";
 import type {
@@ -14,8 +15,16 @@ import type {
 const docker = new Dockerode({ socketPath: "/var/run/docker.sock" });
 
 export const WORKSPACE_DIR = "/tmp/workspace";
+export const MIN_TIMEOUT_MS = 1_000;
 const EXECUTION_TIMEOUT_MS = 10_000;
+export const MAX_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_SIZE = 1024 * 1024;
+const MAX_WORKSPACE_FILES = 500;
+const MAX_WORKSPACE_SIZE_BYTES = 5 * 1024 * 1024;
+
+const CONTAINER_MEMORY_BYTES = 512 * 1024 * 1024;
+const CONTAINER_CPU_QUOTA = 100_000;
+const CONTAINER_PIDS_LIMIT = 128;
 
 const LANGUAGE_IMAGES: Record<SUPPORTED_LANGUAGES, string> = {
   javascript: "node:24-slim",
@@ -35,7 +44,14 @@ const DEFAULT_ENTRYPOINTS: Record<SUPPORTED_LANGUAGES, string> = {
   csharp: "Program.cs",
 };
 
-function sanitizeRelativePath(rawPath: string): string {
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export function sanitizeRelativePath(rawPath: string): string {
+  if (!rawPath || rawPath.includes("\0") || rawPath.includes("\\")) {
+    throw new Error(`Invalid file path: "${rawPath}"`);
+  }
   const normalized = path.posix.normalize(rawPath).replace(/^\/+/, "");
   if (
     !normalized ||
@@ -48,9 +64,26 @@ function sanitizeRelativePath(rawPath: string): string {
   return normalized;
 }
 
+export function clampTimeoutMs(
+  requested?: number,
+  fallback = EXECUTION_TIMEOUT_MS
+): number {
+  const base =
+    typeof requested === "number" && Number.isFinite(requested)
+      ? requested
+      : fallback;
+  return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.floor(base)));
+}
+
 export async function createWorkspaceArchive(files: readonly ExecutionFile[]): Promise<Buffer> {
+  if (files.length > MAX_WORKSPACE_FILES) {
+    throw new Error(`Workspace exceeds max file count (${MAX_WORKSPACE_FILES})`);
+  }
+
   const pack = tar.pack();
   const createdDirs = new Set<string>(["workspace"]);
+  const seenFiles = new Set<string>();
+  let totalBytes = 0;
 
   pack.entry({
     name: "workspace",
@@ -62,8 +95,17 @@ export async function createWorkspaceArchive(files: readonly ExecutionFile[]): P
 
   for (const file of files) {
     const entryPath = sanitizeRelativePath(file.path);
-    const fullEntryPath = `workspace/${entryPath}`;
+    if (seenFiles.has(entryPath)) {
+      throw new Error(`Duplicate file path: "${entryPath}"`);
+    }
+    seenFiles.add(entryPath);
 
+    totalBytes += Buffer.byteLength(file.content, "utf-8");
+    if (totalBytes > MAX_WORKSPACE_SIZE_BYTES) {
+      throw new Error(`Workspace exceeds max size (${MAX_WORKSPACE_SIZE_BYTES} bytes)`);
+    }
+
+    const fullEntryPath = `workspace/${entryPath}`;
     const parts = fullEntryPath.split("/");
     for (let i = 1; i < parts.length; i++) {
       const dirPath = parts.slice(0, i).join("/");
@@ -137,6 +179,46 @@ export function demuxDockerStream(buffer: Buffer): { stdout: string; stderr: str
   };
 }
 
+// Reads a Docker log stream into a capped buffer so log floods cannot OOM the engine.
+async function readCappedStream(stream: Readable, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve(Buffer.concat(chunks));
+    };
+
+    stream.on("data", (chunk: Buffer | string) => {
+      if (done) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const remaining = maxBytes - totalBytes;
+      if (remaining <= 0) {
+        stream.destroy();
+        finish();
+        return;
+      }
+      const slice = buf.length > remaining ? buf.subarray(0, remaining) : buf;
+      chunks.push(slice);
+      totalBytes += slice.length;
+      if (totalBytes >= maxBytes) {
+        stream.destroy();
+        finish();
+      }
+    });
+    stream.once("end", finish);
+    stream.once("close", finish);
+    stream.once("error", (err) => {
+      if (done) return;
+      done = true;
+      reject(err);
+    });
+  });
+}
+
 const activePulls = new Map<string, Promise<void>>();
 
 export const ensureImageExists = async (image: string): Promise<void> => {
@@ -169,42 +251,61 @@ export const ensureImageExists = async (image: string): Promise<void> => {
   await pullPromise;
 };
 
-function resolveRunCommand(payload: ExecutionPayload, entrypoint: string): string[] {
+export function resolveRunCommand(payload: ExecutionPayload, entrypoint: string): string[] {
   if (payload.command) {
     return ["sh", "-c", payload.command];
   }
 
   const safeEntrypoint = sanitizeRelativePath(entrypoint);
+  const fullEntrypoint = `${WORKSPACE_DIR}/${safeEntrypoint}`;
+  const dir = shellQuote(WORKSPACE_DIR);
 
   switch (payload.language) {
     case "javascript":
-      return ["node", `${WORKSPACE_DIR}/${safeEntrypoint}`];
+      return ["node", fullEntrypoint];
     case "python":
-      return ["python3", `${WORKSPACE_DIR}/${safeEntrypoint}`];
+      return ["python3", fullEntrypoint];
     case "cpp":
       return [
         "sh",
         "-c",
-        `rm -rf /tmp/out && mkdir -p /tmp/out && g++ -O2 -o /tmp/out/main $(find ${WORKSPACE_DIR} -name '*.cpp') && /tmp/out/main`,
+        `rm -rf /tmp/out && mkdir -p /tmp/out && find ${dir} -type f -name '*.cpp' -exec g++ -O2 -o /tmp/out/main {} + && /tmp/out/main`,
+      ];
+    case "c":
+      return [
+        "sh",
+        "-c",
+        `rm -rf /tmp/out && mkdir -p /tmp/out && find ${dir} -type f -name '*.c' -exec gcc -O2 -o /tmp/out/main {} + && /tmp/out/main`,
       ];
     case "java": {
       const mainClass = safeEntrypoint.replace(/\.java$/, "").replace(/\//g, ".");
       return [
         "sh",
         "-c",
-        `rm -rf /tmp/out && mkdir -p /tmp/out && javac $(find ${WORKSPACE_DIR} -name '*.java') -d /tmp/out && java -cp /tmp/out ${mainClass}`,
+        `rm -rf /tmp/out && mkdir -p /tmp/out && find ${dir} -type f -name '*.java' -exec javac -d /tmp/out {} + && java -cp /tmp/out ${shellQuote(mainClass)}`,
       ];
     }
+    case "csharp":
+      return [
+        "sh",
+        "-c",
+        `dotnet build ${dir} -c Release --nologo -v q && dotnet run --no-build --project ${dir} -c Release`,
+      ];
     default:
-      return ["node", `${WORKSPACE_DIR}/${safeEntrypoint}`];
+      throw new Error(`Unsupported language: ${String(payload.language)}`);
   }
 }
 
 export async function executeCode(
   payload: ExecutionPayload,
-  timeoutMs = EXECUTION_TIMEOUT_MS
+  timeoutMs?: number
 ): Promise<ExecutionResult> {
   const { language, stdin } = payload;
+  const effectiveTimeoutMs =
+    timeoutMs !== undefined
+      ? Math.max(MIN_TIMEOUT_MS, Math.floor(timeoutMs))
+      : clampTimeoutMs(payload.timeoutMs, EXECUTION_TIMEOUT_MS);
+
   const entrypoint = payload.entrypoint || DEFAULT_ENTRYPOINTS[language];
   const files: ExecutionFile[] =
     payload.files && payload.files.length > 0
@@ -240,13 +341,13 @@ export async function executeCode(
       ],
       HostConfig: {
         Runtime: "runc",
-        Memory: 512 * 1024 * 1024,
-        MemorySwap: 512 * 1024 * 1024,
-        CpuQuota: 100000,
-        PidsLimit: 64,
+        Memory: CONTAINER_MEMORY_BYTES,
+        MemorySwap: CONTAINER_MEMORY_BYTES,
+        CpuQuota: CONTAINER_CPU_QUOTA,
+        PidsLimit: CONTAINER_PIDS_LIMIT,
       },
       NetworkDisabled: true,
-      StopTimeout: Math.ceil(timeoutMs / 1000),
+      StopTimeout: Math.ceil(effectiveTimeoutMs / 1000),
       Cmd: cmd,
       AttachStdin: hasStdin,
       OpenStdin: hasStdin,
@@ -278,14 +379,12 @@ export async function executeCode(
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const waitResult = await Promise.race([
-        container.wait().finally(() => {
-          if (timeoutId) clearTimeout(timeoutId);
-        }),
+        container.wait(),
         new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(async () => {
-            await container?.kill().catch(() => {});
-            reject(new Error(`Execution timed out after ${timeoutMs}ms`));
-          }, timeoutMs);
+          timeoutId = setTimeout(() => {
+            void container?.kill().catch(() => {});
+            reject(new Error(`Execution timed out after ${effectiveTimeoutMs}ms`));
+          }, effectiveTimeoutMs);
         }),
       ]);
 
@@ -295,6 +394,8 @@ export async function executeCode(
     } catch (waitError) {
       executionTime = performance.now() - startTime;
       throw waitError;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
 
     try {
@@ -304,12 +405,17 @@ export async function executeCode(
       memoryUsage = 0;
     }
 
-    const rawLogs = (await container.logs({
+    const logStream = (await container.logs({
       stdout: true,
       stderr: true,
-    })) as unknown as Buffer;
+      follow: true,
+    })) as unknown as Readable | Buffer;
 
-    const demuxed = demuxDockerStream(Buffer.isBuffer(rawLogs) ? rawLogs : Buffer.from(rawLogs));
+    const rawLogs = Buffer.isBuffer(logStream)
+      ? logStream
+      : await readCappedStream(logStream, MAX_OUTPUT_SIZE * 2);
+
+    const demuxed = demuxDockerStream(rawLogs);
     stdoutResult = demuxed.stdout.slice(0, MAX_OUTPUT_SIZE);
     stderrResult = demuxed.stderr.slice(0, MAX_OUTPUT_SIZE);
   } catch (error) {
@@ -332,15 +438,16 @@ export async function executeCode(
 }
 
 function getCompileCommand(language: SUPPORTED_LANGUAGES): string | null {
+  const dir = shellQuote(WORKSPACE_DIR);
   switch (language) {
     case "cpp":
-      return `mkdir -p /tmp/out && g++ -O2 -o /tmp/out/main $(find ${WORKSPACE_DIR} -maxdepth 1 -name '*.cpp')`;
+      return `mkdir -p /tmp/out && find ${dir} -maxdepth 1 -type f -name '*.cpp' -exec g++ -O2 -o /tmp/out/main {} +`;
     case "c":
-      return `mkdir -p /tmp/out && gcc -O2 -o /tmp/out/main $(find ${WORKSPACE_DIR} -maxdepth 1 -name '*.c')`;
+      return `mkdir -p /tmp/out && find ${dir} -maxdepth 1 -type f -name '*.c' -exec gcc -O2 -o /tmp/out/main {} +`;
     case "java":
-      return `mkdir -p /tmp/out && javac $(find ${WORKSPACE_DIR} -maxdepth 1 -name '*.java') -d /tmp/out`;
+      return `mkdir -p /tmp/out && find ${dir} -maxdepth 1 -type f -name '*.java' -exec javac -d /tmp/out {} +`;
     case "csharp":
-      return `dotnet build ${WORKSPACE_DIR} -c Release --nologo -v q`;
+      return `dotnet build ${dir} -c Release --nologo -v q`;
     default:
       return null;
   }
@@ -348,20 +455,21 @@ function getCompileCommand(language: SUPPORTED_LANGUAGES): string | null {
 
 function getSingleRunCommand(language: SUPPORTED_LANGUAGES, entrypoint: string): string {
   const safe = sanitizeRelativePath(entrypoint);
+  const full = shellQuote(`${WORKSPACE_DIR}/${safe}`);
   switch (language) {
     case "javascript":
-      return `node ${WORKSPACE_DIR}/${safe}`;
+      return `node ${full}`;
     case "python":
-      return `python3 ${WORKSPACE_DIR}/${safe}`;
+      return `python3 ${full}`;
     case "cpp":
     case "c":
       return `/tmp/out/main`;
     case "java":
-      return `java -cp /tmp/out ${safe.replace(/\.java$/, "").replace(/\//g, ".")}`;
+      return `java -cp /tmp/out ${shellQuote(safe.replace(/\.java$/, "").replace(/\//g, "."))}`;
     case "csharp":
-      return `dotnet run --no-build --project ${WORKSPACE_DIR} -c Release`;
+      return `dotnet run --no-build --project ${shellQuote(WORKSPACE_DIR)} -c Release`;
     default:
-      return `node ${WORKSPACE_DIR}/${safe}`;
+      throw new Error(`Unsupported language: ${String(language)}`);
   }
 }
 
@@ -397,7 +505,7 @@ export async function executeBatch(payload: BatchExecutionPayload): Promise<Batc
     const secs = Math.max(1, Math.ceil((c.timeLimitMs ?? EXECUTION_TIMEOUT_MS) / 1000));
     scriptLines.push(
       `t0=$(date +%s%3N | grep -E '^[0-9]+$' || echo 0)`,
-      `timeout ${secs} ${runCmd} < ${WORKSPACE_DIR}/__in_${i} >/tmp/o_${i} 2>/tmp/e_${i}`,
+      `timeout ${secs} ${runCmd} < ${shellQuote(`${WORKSPACE_DIR}/__in_${i}`)} >/tmp/o_${i} 2>/tmp/e_${i}`,
       `rc=$?`,
       `t1=$(date +%s%3N | grep -E '^[0-9]+$' || echo 0)`,
       `echo "${token}:CASE:${i}:$rc:$((t1 - t0))"`,
@@ -424,7 +532,7 @@ export async function executeBatch(payload: BatchExecutionPayload): Promise<Batc
     {
       language,
       files: [...userFiles, { path: "__batch.sh", content: scriptLines.join("\n") + "\n" }, ...inputFiles],
-      command: `sh ${WORKSPACE_DIR}/__batch.sh`,
+      command: `sh ${shellQuote(`${WORKSPACE_DIR}/__batch.sh`)}`,
     },
     totalTimeoutMs
   );
